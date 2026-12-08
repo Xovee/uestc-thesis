@@ -78,6 +78,7 @@ class PackageReleaseTests(unittest.TestCase):
         (self.root / 'declaration.pdf').write_bytes(self.pdf_bytes(1))
         self.guide = self.root / "GUIDE.md"
         self.set_guide("draft")
+        self.set_guide("draft", language="english")
         self.example = self.root / "example.pdf"
         self.example.write_bytes(self.pdf_bytes(1, example=True))
         self.build_patch = mock.patch.object(PACKAGE, 'build_example', side_effect=self.fake_build)
@@ -122,9 +123,10 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertEqual(result, 0, text)
         return self.root / 'dist/uestc-thesis-xovee-chinese-candidate.review.json'
 
-    def set_guide(self, state: str) -> None:
-        self.guide.write_text(
-            f"# Test guide\n\n<!-- guide-status: {state} -->\n\nTest content.\n",
+    def set_guide(self, state: str, *, language: str = "chinese") -> None:
+        guide = self.guide if language == "chinese" else self.root / "GUIDE-english.md"
+        guide.write_text(
+            f"# {language.title()} test guide\n\n<!-- guide-status: {state} -->\n\nTest content.\n",
             encoding="utf-8",
         )
 
@@ -163,6 +165,7 @@ class PackageReleaseTests(unittest.TestCase):
                 {Path(name).parts[0] for name in archive.namelist()},
                 {"uestc-thesis-xovee-chinese"},
             )
+            self.assertEqual(archive.read("uestc-thesis-xovee-chinese/GUIDE.md"), self.guide.read_bytes())
 
     def test_only_approved_vscode_files_are_packaged(self) -> None:
         private = self.root / ".vscode" / "private.json"
@@ -192,14 +195,113 @@ class PackageReleaseTests(unittest.TestCase):
         )
         self.assertFalse((self.root / "dist" / "uestc-thesis-xovee-chinese.zip").exists())
 
-    def test_formal_package_rejects_draft_guide(self) -> None:
-        output = self.root / "formal.zip"
-        result, text = self.run_main(
-            "--output", str(output)
+    def test_source_preview_reserves_both_formal_paths_before_first_release(self):
+        for language, target_language in (("chinese", "english"), ("english", "chinese")):
+            with self.subTest(target_language=target_language):
+                output = Path("dist") / f"uestc-thesis-xovee-{target_language}.zip"
+                result, text = self.run_main("--source-only", "--language", language, "--output", str(output))
+                self.assertEqual(result, 1, text)
+                self.assertIn("-source-preview.zip", text)
+                self.assertFalse((self.root / output).exists())
+                self.assertFalse((self.root / output.with_suffix(".review.json")).exists())
+
+    def test_source_preview_preserves_finalized_zip_and_manifest(self):
+        self.english_fixture()
+        self.set_guide("ready")
+        self.set_guide("ready", language="english")
+        releases = (
+            ("chinese", self.root / "dist/uestc-thesis-xovee-chinese.zip"),
+            ("english", self.root / "dist/uestc-thesis-xovee-english.zip"),
+            ("chinese", self.root / "custom/thesis-v1.zip"),
         )
-        self.assertEqual(result, 1)
-        self.assertIn("GUIDE.md is not approved", text)
-        self.assertFalse(output.exists())
+        for language, output in releases:
+            with self.subTest(output=output.name):
+                result, text = self.run_main("--language", language, "--output", str(output))
+                self.assertEqual(result, 0, text)
+                report = output.with_name(output.stem + "-candidate.review.json")
+                self.approve(report)
+                result, text = self.run_main("--reviewed", str(report), "--output", str(output))
+                self.assertEqual(result, 0, text)
+                manifest = output.with_suffix(".manifest.json")
+                original_zip, original_manifest = output.read_bytes(), manifest.read_bytes()
+                self.assertEqual(json.loads(original_manifest)["archive_sha256"], PACKAGE.sha256(original_zip))
+                for target in (output, manifest):
+                    with self.subTest(target=target.name):
+                        result, text = self.run_main("--source-only", "--output", str(target))
+                        self.assertEqual(result, 1, text)
+                        self.assertIn("-source-preview.zip", text)
+                        self.assertEqual(output.read_bytes(), original_zip)
+                        self.assertEqual(manifest.read_bytes(), original_manifest)
+                        self.assertFalse(target.with_suffix(".review.json").exists())
+
+    def test_source_preview_preserves_candidate_and_review(self):
+        self.english_fixture()
+        for language, output in (
+            ("chinese", self.root / "dist/uestc-thesis-xovee-chinese.zip"),
+            ("english", self.root / "custom/thesis.v2.zip"),
+        ):
+            with self.subTest(language=language):
+                self.set_guide("ready", language=language)
+                result, text = self.run_main("--language", language, "--output", str(output))
+                self.assertEqual(result, 0, text)
+                candidate = output.with_name(output.stem + "-candidate.zip")
+                report = candidate.with_suffix(".review.json")
+                example = candidate.with_suffix(".example.pdf")
+                self.approve(report)
+                originals = {path: path.read_bytes() for path in (candidate, report, example)}
+
+                # A different archive extension can still produce the same review filename.
+                for target in (candidate, report, example, candidate.with_suffix(".other")):
+                    with self.subTest(target=target.name):
+                        result, text = self.run_main("--source-only", "--language", language, "--output", str(target))
+                        self.assertEqual(result, 1, text)
+                        self.assertIn("-source-preview.zip", text)
+                        for path, original in originals.items():
+                            self.assertEqual(path.read_bytes(), original, path.name)
+                        self.assertEqual(set(output.parent.iterdir()), set(originals))
+
+                result, text = self.run_main("--reviewed", str(report), "--output", str(output))
+                self.assertEqual(result, 0, text)
+                self.assertEqual(output.read_bytes(), originals[candidate])
+
+    def test_blocked_preview_cannot_overwrite_candidate_review(self):
+        report = self.prepare_formal()
+        self.approve(report)
+        original = report.read_bytes()
+        (self.root / "chapters/chapter-1.tex").write_text("private.person@example.invalid", encoding="utf-8")
+        target = report.with_name("uestc-thesis-xovee-chinese-candidate.other")
+        result, text = self.run_main("--source-only", "--output", str(target))
+        self.assertEqual(result, 1, text)
+        self.assertIn("-source-preview.zip", text)
+        self.assertEqual(report.read_bytes(), original)
+        self.assertFalse(target.exists())
+
+    def test_custom_source_preview_can_be_refreshed(self):
+        output = self.root / "drafts/uestc-thesis-xovee-chinese.zip"
+        result, text = self.run_main("--source-only", "--output", str(output))
+        self.assertEqual(result, 0, text)
+        self.guide.write_text("# Updated draft\n", encoding="utf-8")
+        result, text = self.run_main("--source-only", "--output", str(output))
+        self.assertEqual(result, 0, text)
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.read("uestc-thesis-xovee-chinese/GUIDE.md"), self.guide.read_bytes())
+        report = json.loads(output.with_suffix(".review.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["archive_sha256"], PACKAGE.sha256(output.read_bytes()))
+
+    def test_formal_package_rejects_draft_guide(self) -> None:
+        self.english_fixture()
+        for language, other, guide in (
+            ("chinese", "english", "GUIDE.md"),
+            ("english", "chinese", "GUIDE-english.md"),
+        ):
+            with self.subTest(language=language):
+                self.set_guide("draft", language=language)
+                self.set_guide("ready", language=other)
+                result, text = self.run_main("--language", language)
+                self.assertEqual(result, 1, text)
+                self.assertIn(f"{guide} is not approved", text)
+                self.mock_build.assert_not_called()
+                self.assertFalse((self.root / "dist").exists())
 
     def test_formal_package_accepts_ready_markdown_without_guide_pdf(self) -> None:
         self.set_guide("ready")
@@ -239,15 +341,22 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertFalse(output.with_name('formal-candidate.zip').exists())
 
     def test_ambiguous_or_missing_status_is_not_ready(self) -> None:
-        for content in (
-            "# No status\n",
-            "<!-- guide-status: unknown -->\n",
-            "<!-- guide-status: ready -->\n<!-- guide-status: draft -->\n",
-        ):
-            with self.subTest(content=content):
-                self.guide.write_text(content, encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "not approved"):
-                    PACKAGE.require_ready_guide()
+        for language, guide in (("chinese", self.guide), ("english", self.root / "GUIDE-english.md")):
+            self.set_guide("ready")
+            self.set_guide("ready", language="english")
+            for content in (
+                "# No status\n",
+                "<!-- guide-status: unknown -->\n",
+                "<!-- guide-status: ready -->\n<!-- guide-status: draft -->\n",
+                "<!-- guide-status: ready -->\n<!-- guide-status: ready -->\n",
+                "<!-- guide-status: ready -->\n<!-- guide-status: -->\n",
+            ):
+                with self.subTest(language=language, content=content):
+                    guide.write_text(content, encoding="utf-8")
+                    result, text = self.run_main("--language", language)
+                    self.assertEqual(result, 1, text)
+                    self.assertIn(f"{guide.name} is not approved", text)
+                    self.mock_build.assert_not_called()
 
     def test_archive_is_deterministic(self) -> None:
         first, second = self.root / "first.zip", self.root / "second.zip"
@@ -437,7 +546,6 @@ class PackageReleaseTests(unittest.TestCase):
 
     def english_fixture(self):
         # Distinct source contents catch selection of the other language's chapter.
-        (self.root / 'GUIDE-english.md').write_text('# English user guide\n', encoding='utf-8')
         for destination, source in PACKAGE.ENGLISH_SOURCES.items():
             if source.endswith('.tex'):
                 (self.root / source).write_text(f'% English {source}\n', encoding='utf-8')
@@ -459,7 +567,9 @@ class PackageReleaseTests(unittest.TestCase):
             self.assertEqual(archive.read(prefix + 'chapters/abstract.tex'), (self.root / 'chapters/abstract.tex').read_bytes())
             self.assertNotIn(b'-english', archive.read(prefix + 'main.tex'))
             self.assertNotIn(prefix + 'THIRD_PARTY.md', archive.namelist())
-            self.assertEqual(archive.read(prefix + 'GUIDE.md').decode().splitlines(), ['# English user guide'])
+            guide = archive.read(prefix + 'GUIDE.md')
+            self.assertEqual(guide, (self.root / 'GUIDE-english.md').read_bytes())
+            self.assertIn(b'<!-- guide-status: draft -->', guide)
             for destination, source in PACKAGE.ENGLISH_SOURCES.items():
                 if destination != 'main.tex':
                     self.assertEqual(archive.read(prefix + destination), (self.root / source).read_bytes())
@@ -468,19 +578,70 @@ class PackageReleaseTests(unittest.TestCase):
 
     def test_english_formal_candidate_finalizes_its_own_pdf_and_language(self):
         self.english_fixture()
-        self.set_guide('ready')
+        self.set_guide('ready', language='english')
         result, text = self.run_main('--language', 'english')
         self.assertEqual(result, 0, text)
         path = self.root / 'dist/uestc-thesis-xovee-english-candidate.review.json'
         self.approve(path)
         result, text = self.run_main('--reviewed', str(path))
         self.assertEqual(result, 0, text)
-        self.assertEqual((self.root / 'dist/uestc-thesis-xovee-english.zip').read_bytes(),
-                         path.with_suffix('').with_suffix('.zip').read_bytes())
+        output = self.root / 'dist/uestc-thesis-xovee-english.zip'
+        self.assertEqual(output.read_bytes(), path.with_suffix('').with_suffix('.zip').read_bytes())
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.read('uestc-thesis-xovee-english/GUIDE.md'),
+                             (self.root / 'GUIDE-english.md').read_bytes())
         report = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(report['language'], 'english')
+        self.assertEqual(report['source_map']['GUIDE.md'], 'GUIDE-english.md')
         self.assertEqual(report['source_map']['main.tex'], 'main-english.tex')
         self.assertFalse(report['audit']['findings'])
+
+    def test_formal_package_preserves_other_language_default_release(self):
+        self.english_fixture()
+        reports = {}
+        for language in PACKAGE.LANGUAGES:
+            self.set_guide("ready", language=language)
+            output = PACKAGE.default_archive_path(language)
+            result, text = self.run_main("--language", language)
+            self.assertEqual(result, 0, text)
+            report = output.with_name(output.stem + "-candidate.review.json")
+            self.approve(report)
+            reports[language] = report
+            result, text = self.run_main("--reviewed", str(report))
+            self.assertEqual(result, 0, text)
+
+        dist = self.root / "dist"
+        originals = {path: path.read_bytes() for path in dist.iterdir()}
+        self.mock_build.reset_mock()
+        for language, other in (("english", "chinese"), ("chinese", "english")):
+            reserved = PACKAGE.default_archive_path(other)
+            for target in (reserved, reserved.with_suffix(".bak")):
+                for args in (("--reviewed", str(reports[language])), ("--language", language)):
+                    with self.subTest(language=language, target=target.name, mode=args[0]):
+                        result, text = self.run_main(*args, "--output", str(target))
+                        self.assertEqual(result, 1, text)
+                        self.assertIn(f"reserved for the {other} release", text)
+                        self.assertEqual(set(dist.iterdir()), set(originals))
+                        for path, original in originals.items():
+                            self.assertEqual(path.read_bytes(), original, path.name)
+        self.mock_build.assert_not_called()
+
+    def test_formal_package_allows_same_filename_in_custom_directory(self):
+        self.english_fixture()
+        for language, other in (("english", "chinese"), ("chinese", "english")):
+            with self.subTest(language=language):
+                self.set_guide("ready", language=language)
+                output = self.root / "custom" / PACKAGE.default_archive_path(other).name
+                result, text = self.run_main("--language", language, "--output", str(output))
+                self.assertEqual(result, 0, text)
+                candidate = output.with_name(output.stem + "-candidate.zip")
+                report = candidate.with_suffix(".review.json")
+                self.approve(report)
+                result, text = self.run_main("--reviewed", str(report), "--output", str(output))
+                self.assertEqual(result, 0, text)
+                self.assertEqual(output.read_bytes(), candidate.read_bytes())
+                manifest = json.loads(output.with_suffix(".manifest.json").read_bytes())
+                self.assertEqual(manifest["language"], language)
 
     def test_review_cannot_be_used_for_the_other_language(self):
         self.english_fixture()
@@ -490,9 +651,28 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn('language or source mapping differs', text)
 
+    def test_reviewed_without_language_rechecks_the_candidate_guide(self):
+        self.english_fixture()
+        self.set_guide("ready")
+        self.set_guide("ready", language="english")
+        for language, guide in (("chinese", "GUIDE.md"), ("english", "GUIDE-english.md")):
+            with self.subTest(language=language):
+                result, text = self.run_main("--language", language)
+                self.assertEqual(result, 0, text)
+                output = self.root / "dist" / f"uestc-thesis-xovee-{language}.zip"
+                report = output.with_name(output.stem + "-candidate.review.json")
+                self.approve(report)
+                self.set_guide("draft", language=language)
+                result, text = self.run_main("--reviewed", str(report))
+                self.assertEqual(result, 1, text)
+                self.assertIn(f"{guide} is not approved", text)
+                self.assertFalse(output.exists())
+                self.assertFalse(output.with_suffix(".manifest.json").exists())
+                self.set_guide("ready", language=language)
+
     def test_english_source_change_invalidates_review(self):
         self.english_fixture()
-        self.set_guide('ready')
+        self.set_guide('ready', language='english')
         result, text = self.run_main('--language', 'english')
         self.assertEqual(result, 0, text)
         path = self.root / 'dist/uestc-thesis-xovee-english-candidate.review.json'

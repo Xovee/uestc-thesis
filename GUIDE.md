@@ -95,6 +95,11 @@
 - 如果想让目录显示四级标题（以中文硕士学位论文为例）：`\documentclass[master,chinese,tocdepth3]{uestcthesis}`
 - 无需手动修改模板的页边距、间距、字号等内容，模板已经设置好了
 
+### 匿名送审
+
+1. 按要求隐去封面、扉页、声明页、致谢和成果列表中的身份信息，并在 `main.tex` 中设置 `pdfauthor={}`。
+2. 打开最终 PDF，确认作者属性为空，搜索姓名及拼音，并查看扫描页是否仍有学号或签名。
+
 ### 摘要
 
 编辑`chapters/abstract.tex`
@@ -535,6 +540,7 @@
 > [11] Kingma D, Ba J. Adam: A method for stochastic optimization[EB/OL]. (2014-12-22) [2026-09-11]. https://arxiv.org/abs/1412.6980v1.
 
 - `date`填写所引版本的发布日期，`urldate`填写实际访问日期；链接末尾的`v1`表示第1版，应改为实际引用的版本
+- arXiv 导出的 `@misc` 可以直接使用。模板优先保留 `url`。只有编号时，填 `archivePrefix = {arXiv}`（或 `eprinttype = {arXiv}`）和 `eprint = {1412.6980v1}`，就会得到与上例相同的版本网址。也可以直接写 `eprint = {arXiv:1412.6980v1}`。
 - 学校采用的GB/T 7714—2015未单列预印本；这里的`[EB/OL]`是本模板的兼容写法。现行GB/T 7714—2025使用`[PP/OL]`，本例未采用该新版格式
 
 ### 列表
@@ -568,6 +574,8 @@
 以上默认样式适用于一级列表；嵌套列表未作统一调整。编号选项只影响当前列表。
 
 ### 附录
+
+在源码包的 `chapters/appendix.tex` 中可查看公式、表格和跨附录引用的写法。
 
 注释掉`\input{chapters/appendix}`即可不显示附录。
 

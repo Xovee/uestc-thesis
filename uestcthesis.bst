@@ -590,13 +590,53 @@ FUNCTION {set.entry.numbered}
 
 INTEGERS { nameptr namesleft numnames name.lang }
 
+STRINGS { given.names }
+INTEGERS { special.depth }
+
+% BibTeX abbreviates raw UTF-8 one byte at a time, but copies a TeX
+% special character group as a unit. Leave existing special groups intact.
+FUNCTION {protect.given.letters}
+{ 'given.names :=
+  "" #1 'charptr := #0 'special.depth :=
+    { given.names charptr #1 substring$ duplicate$ "" = not }
+    { duplicate$ chr.to.int$ 'byte :=
+      byte #191 > special.depth #0 = and
+        { pop$
+          % A UTF-8 lead byte determines the number of bytes in this letter.
+          #2 byte #223 > + byte #239 > + 'len :=
+          "{\relax " * given.names charptr len substring$ * "}" *
+          charptr len + 'charptr :=
+        }
+        { duplicate$ "{" =
+            { special.depth #0 > given.names charptr #2 substring$ "{\" = or
+                { special.depth #1 + 'special.depth := }
+                'skip$
+              if$
+            }
+            { duplicate$ "}" = special.depth #0 > and
+                { special.depth #1 - 'special.depth := }
+                'skip$
+              if$
+            }
+          if$
+          *
+          charptr #1 + 'charptr :=
+        }
+      if$
+    }
+  while$
+  pop$
+}
+
 FUNCTION {format.name}
 { "{vv~}{ll}{, jj}{, ff}" format.name$ 't :=
   t "others" =
     { bbl.et.al }
     { t get.str.lang 'name.lang :=
       name.lang lang.en =
-        { t #1 "{vv~}{ll}{ f{~}}" format.name$
+        { t #1 "{vv~}{ll}{, jj}" format.name$
+          t #1 "{, ff}" format.name$ protect.given.letters *
+          #1 "{vv~}{ll}{ f{~}}" format.name$
           uppercase.name
             { "u" change.case$ }
             'skip$
@@ -782,11 +822,18 @@ FUNCTION {change.sentence.case}
   if$
 }
 
+FUNCTION {bare.doi}
+{ duplicate$ #1 #16 substring$ "https://doi.org/" =
+    { #17 global.max$ substring$ }
+    'skip$
+  if$
+}
+
 FUNCTION {add.link}
 { url empty$ not
     { "\href{" url * "}{" * swap$ * "}" * }
     { doi empty$ not
-        { "\href{https://doi.org/" doi * "}{" * swap$ * "}" * }
+        { "\href{https://doi.org/" doi bare.doi * "}{" * swap$ * "}" * }
         'skip$
       if$
     }
@@ -1560,23 +1607,43 @@ FUNCTION {check.doi}
   if$
 }
 
+% Split at the first delimiter: (string, delimiter) -> (remainder, prefix).
+% Without a delimiter the prefix is the entire input and the remainder is empty.
+FUNCTION {split.url.at}
+{ 'y := 'x :=
+  y text.length$ 'len :=
+  #1 'charptr :=
+    { x charptr #1 substring$ "" = not
+      x charptr len substring$ y = not and
+    }
+    { charptr #1 + 'charptr := }
+  while$
+  x charptr len + global.max$ substring$
+  x #1 charptr #1 - substring$
+}
+
+INTEGERS { doi.found }
+
 FUNCTION {is.in.url}
 { 's :=
   s empty$
     { #1 }
-    { entry.url empty$
-        { #0 }
-        { s text.length$ 'len :=
-          entry.url text.length$ 'charptr :=
-            { entry.url charptr len substring$ s = not
-              charptr #0 >
-              and
-            }
-            { charptr #1 - 'charptr := }
-          while$
-          charptr
-        }
+    { % check.url wraps the address in \url{...}.
+      entry.url #6 global.max$ substring$ #-2 global.max$ substring$
+      "#" split.url.at swap$ bare.doi s = 'doi.found :=
+      "?" split.url.at
+      % Compare the entire DOI in the path, including any slashes in its suffix.
+      "/10." split.url.at pop$
+      duplicate$ empty$
+        { pop$ #0 }
+        { "10." swap$ * s = }
       if$
+      doi.found or 'doi.found :=
+      % The query remains on the stack. Compare each complete parameter value.
+        { duplicate$ empty$ not doi.found not and }
+        { "&" split.url.at "=" split.url.at pop$ bare.doi s = 'doi.found := }
+      while$
+      pop$ doi.found
     }
   if$
 }
@@ -1585,16 +1652,14 @@ FUNCTION {format.doi}
 { ""
   doi empty$ not
     { "" 's :=
-      doi 't :=
+      % Terminate the last identifier with the same delimiter as the others.
+      doi " " * 't :=
       #0 'numnames :=
-        { t empty$ not}
+        { t "" = not }
         { t #1 #1 substring$ 'tmp.str :=
-          tmp.str "," = tmp.str " " = or t #2 #1 substring$ empty$ or
-            { t #2 #1 substring$ empty$
-                { s tmp.str * 's := }
-                'skip$
-              if$
-              s empty$ s is.in.url or
+          tmp.str "," = tmp.str " " = or
+            { s bare.doi 's :=
+              s is.in.url
                 'skip$
                 { numnames #1 + 'numnames :=
                   numnames #1 >
@@ -2007,11 +2072,62 @@ FUNCTION {preprint}
   format.pages bbl.pages.colon output.after
   format.editdate "" output.after
   format.urldate "" output.after
-  output.eprint
+  is.pure.electronic not
+    'output.eprint
+    'skip$
+  if$
   output.url
   new.block
   format.note output
   fin.entry
+}
+
+FUNCTION {has.arxiv.prefix}
+{ #1 #6 substring$ "l" change.case$ "arxiv:" = }
+
+FUNCTION {is.arxiv.misc}
+{ archivePrefix empty$
+    { eprinttype field.or.null }
+    { archivePrefix }
+  if$
+  duplicate$ empty$
+    { pop$
+      eprint field.or.null has.arxiv.prefix
+      url field.or.null #1 #22 substring$
+      duplicate$ "https://arxiv.org/abs/" =
+      swap$ "https://arxiv.org/pdf/" = or or
+    }
+    { "l" change.case$ "arxiv" = }
+  if$
+  type$ "misc" = and
+}
+
+FUNCTION {misc.preprint}
+{ is.arxiv.misc
+    { entry.url empty$
+        { eprint field.or.null
+          duplicate$ has.arxiv.prefix
+            { #7 global.max$ substring$ }
+            'skip$
+          if$
+          duplicate$ empty$
+            'pop$
+            { "\url{https://arxiv.org/abs/" swap$ * "}" * 'entry.url := }
+          if$
+        }
+        'skip$
+      if$
+      entry.url empty$ not
+        { "EB" set.entry.mark
+          #1 'is.pure.electronic :=
+          #1 'entry.is.electronic :=
+        }
+        'skip$
+      if$
+    }
+    'skip$
+  if$
+  preprint
 }
 
 FUNCTION {misc}
@@ -2028,7 +2144,7 @@ FUNCTION {misc}
         { publisher empty$ not
             'monograph
             { eprint empty$ not archivePrefix empty$ not or
-                'preprint
+                'misc.preprint
                 { entry.is.electronic
                     'electronic
                     {

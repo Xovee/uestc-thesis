@@ -2,4 +2,25 @@
 
 \chapter{Supplementary Material}
 
+The arithmetic mean of $n$ observations is
+\begin{equation}
+    \bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i.
+    \label{eq:appendix-mean}
+\end{equation}
+
 \chapter{Experimental Results}
+
+Applying \eqref{eq:appendix-mean} to the values in \autoref{tab:appendix-values} gives a mean of $4$.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Sample observations}
+    \label{tab:appendix-values}
+    \begin{tabular}{lccc}
+        \toprule
+        Index $i$ & 1 & 2 & 3 \\
+        \midrule
+        Value $x_i$ & 2 & 4 & 6 \\
+        \bottomrule
+    \end{tabular}
+\end{table}

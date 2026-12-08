@@ -73,6 +73,34 @@ def archive_root(language: str) -> Path:
     return Path(f"uestc-thesis-xovee-{language}")
 
 
+def default_archive_path(language: str, source_only: bool = False) -> Path:
+    if language == "chinese":
+        return DEFAULT_SOURCE_ONLY_OUTPUT if source_only else DEFAULT_OUTPUT
+    suffix = "-source-preview.zip" if source_only else ".zip"
+    return ROOT / "dist" / (archive_root(language).name + suffix)
+
+
+def validate_formal_output_language(output: Path, language: str) -> None:
+    # Both the candidate and the manifest use the output path without its final suffix.
+    stem_path = output.with_suffix("")
+    for owner in LANGUAGES:
+        if owner != language and stem_path == default_archive_path(owner).resolve().with_suffix(""):
+            raise ValueError(f"Output {output} is reserved for the {owner} release. "
+                             f"Choose a different path for the {language} release.")
+
+
+def validate_source_preview_output(output: Path) -> None:
+    output = output.resolve()
+    formal_paths = {default_archive_path(language).resolve() for language in LANGUAGES}
+    if output.with_suffix(".manifest.json").exists():
+        formal_paths.add(output)
+    reserved_suffixes = (".manifest.json", "-candidate.zip", "-candidate.review.json", "-candidate.example.pdf")
+    for target in (output, output.with_suffix(".review.json").resolve()):
+        if target in formal_paths or target.name.lower().endswith(reserved_suffixes):
+            raise ValueError(f"Output is reserved for a formal release: {target}. "
+                             "Choose a different path such as a -source-preview.zip file.")
+
+
 def package_payload(sources: dict[str, bytes], language: str) -> dict[str, bytes]:
     payload = dict(sources)
     if "README.md" in payload:
@@ -176,16 +204,15 @@ def collect_user_files(language: str = "chinese") -> list[tuple[Path, Path]]:
     return entries
 
 
-def require_ready_guide() -> None:
-    guide = ROOT / "GUIDE.md"
+def require_ready_guide(source_name: str, contents: bytes) -> None:
     states = re.findall(
-        r"^\s*<!--\s*guide-status:\s*(\w+)\s*-->\s*$",
-        guide.read_text(encoding="utf-8"),
+        r"^\s*<!--\s*guide-status:\s*(.*?)\s*-->\s*$",
+        contents.decode("utf-8"),
         flags=re.MULTILINE,
     )
     if states != ["ready"]:
         raise ValueError(
-            "GUIDE.md is not approved for a formal release. Complete and review the "
+            f"{source_name} is not approved for a formal release. Complete and review the "
             "manual before setting its single guide-status marker to ready, or use "
             "--source-only for a draft source package."
         )
@@ -265,8 +292,10 @@ def source_records(payload: dict[str, bytes]) -> list[dict]:
             for name, data in sorted(payload.items())]
 
 
-def snapshot_sources(entries: list[tuple[Path, Path]]) -> dict[str, bytes]:
+def snapshot_sources(entries: list[tuple[Path, Path]], *, formal: bool = False) -> dict[str, bytes]:
     payload = {name.as_posix(): path.read_bytes() for path, name in entries}
+    if formal:
+        require_ready_guide(source_map(entries)["GUIDE.md"], payload["GUIDE.md"])
     for name, expected in APPROVED_ASSET_HASHES.items():
         if sha256(payload[name]).upper() != expected:
             raise ValueError(f"Approved binary asset changed while reading it: {name}")
@@ -279,7 +308,9 @@ def write_json(path: Path, value: dict) -> None:
 
 
 def prepare_package(entries: list[tuple[Path, Path]], output: Path, source_only: bool, language: str = "chinese") -> Path:
-    raw_sources = snapshot_sources(entries)
+    if source_only:
+        validate_source_preview_output(output)
+    raw_sources = snapshot_sources(entries, formal=not source_only)
     sources = source_records(raw_sources)
     payload = package_payload(raw_sources, language)
     candidate = output if source_only else output.with_name(output.stem + "-candidate.zip")
@@ -340,7 +371,7 @@ def finalize_package(entries: list[tuple[Path, Path]], report_path: Path, output
         raise ValueError("Candidate language or source mapping differs; prepare a new candidate")
     if any(report.get("review", {}).get(key) is not True for key in REVIEW_FIELDS):
         raise ValueError("Complete the content, PDF-page and non-official-wording review checks first")
-    payload = snapshot_sources(entries)
+    payload = snapshot_sources(entries, formal=True)
     if report.get("sources") != source_records(payload):
         raise ValueError("Source changed since review; prepare and review a new candidate")
     payload = package_payload(payload, language)
@@ -395,17 +426,13 @@ def main() -> int:
                 raise ValueError("A formal candidate review record with a package language is required")
             language = report["language"]
         language = language or "chinese"
-        default_output = DEFAULT_SOURCE_ONLY_OUTPUT if args.source_only else DEFAULT_OUTPUT
-        if language == "english":
-            suffix = "-source-preview.zip" if args.source_only else ".zip"
-            default_output = ROOT / "dist" / (archive_root(language).name + suffix)
-        output = resolve_input(args.output or default_output)
+        output = resolve_input(args.output or default_archive_path(language, args.source_only))
+        if not args.source_only:
+            validate_formal_output_language(output, language)
         if args.tex_bin:
             os.environ["PATH"] = str(args.tex_bin.resolve()) + os.pathsep + os.environ.get("PATH", "")
         entries = collect_user_files(language)
         validate_entries(entries, output)
-        if not args.source_only:
-            require_ready_guide()
         if args.reviewed:
             finalize_package(entries, resolve_input(args.reviewed), output, language)
         else:

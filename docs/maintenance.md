@@ -6,7 +6,7 @@
 
 仓库维护中文、英文两个入口及对应章节，共用类文件、BibTeX样式、字体和外部PDF。用户包按语言分别生成，各自只有一个`main.tex`和一份`GUIDE.md`，均保留双语摘要。
 
-编译链为XeLaTeX、BibTeX和latexmk。`uestcthesis.bst`基于gbt7714适配，不同时维护Biber后端。切换后端时只清理编译辅助文件；不要删除正文或文献库。特殊姓名使用BibTeX支持的TeX写法，专名用花括号保护大小写。文献一般不跨页，但超过整页高度的单条文献仍需作者处理。
+编译链为XeLaTeX、BibTeX和latexmk。`uestcthesis.bst`基于gbt7714适配，不同时维护Biber后端。切换后端时只清理编译辅助文件；不要删除正文或文献库。西文姓名的预组字母（如 `Élodie` 的 `É`）可直接填写，也可使用 BibTeX 的 TeX 转义写法。专名用花括号保护大小写。文献一般不跨页，但超过整页高度的单条文献仍需作者处理。
 
 六个字体文件全部存在时，模板从`fonts/`加载宋体、黑体及Times New Roman四种字形；缺少任一文件时整体回退到系统同名字体。系统字体也缺失时由fontspec报错，不静默替换字体。
 
@@ -57,7 +57,11 @@ python tools/package_release.py --source-only --language english
 
 输出到`dist/`，文件名以`-source-preview.zip`结尾，旁置检查记录；不含示例PDF，也不能凭该记录确认正式发布。正式发布使用经过确认的候选包，并旁置中英文示例PDF。
 
-正式候选要求中文指南已完成内容审阅和首次使用验证，且`GUIDE.md`中唯一状态标记为`<!-- guide-status: ready -->`。1.0.0的中英文指南已完成审阅并设置此标记。后续内容改动仍须复核，不得只为绕过检查而设置状态。英文指南须同步审阅。
+使用 `--source-only --output` 可以反复更新自定义预览包。中英文默认正式 ZIP 的路径、已有同名 `.manifest.json` 的输出路径和清单文件本身都保留给正式发布。预览包及其检查记录也须避开 `-candidate.zip`、`-candidate.review.json` 和 `-candidate.example.pdf` 三个后缀。遇到冲突时，可改用 `my-thesis-source-preview.zip`。
+
+准备候选包或确认发布时，`--output` 须避开另一语言的默认正式包路径，仅改扩展名仍会共用候选文件和清单。其他目录可以使用同名文件。
+
+准备候选包和确认生成正式 ZIP 时，打包工具都检查该包实际收录的指南。中文包读取 `GUIDE.md`，英文包读取 `GUIDE-english.md`，两者在 ZIP 内都命名为 `GUIDE.md`。该指南完成内容审阅和首次使用验证后，应保留唯一的 `<!-- guide-status: ready -->` 标记。1.0.0 的中英文指南均已完成审阅并设置此标记，后续内容改动仍须复核。`--reviewed` 省略 `--language` 时沿用候选审阅记录中的语言。`--source-only` 允许指南处于草稿状态。
 
 ```text
 python tools/package_release.py --language chinese

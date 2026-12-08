@@ -131,7 +131,7 @@
   year     = {2010-07-16},
   urldate  = {2026-09-04},
   url      = {https://example.org/doi/10.0000/online-contained},
-  doi      = {10.0000/online-contained},
+  doi      = {10.0000/online-contained, https://doi.org/10.0000/online-contained},
   language = {en}
 }
 
@@ -141,8 +141,41 @@
   year     = {2026},
   urldate  = {2026-09-04},
   url      = {https://example.org/document},
-  doi      = {10.0000/online-separate},
+  doi      = {10.1000/xyz123},
   language = {en}
+}
+
+@online{online-with-doi-url,
+  author   = {Tester, Alice},
+  title    = {DOI URL},
+  year     = {2026},
+  url      = {https://example.org/item},
+  doi      = {https://doi.org/10.1000/xyz123},
+  language = {en}
+}
+
+@online{doi-exact-path,
+  author = {Tester, Alice},
+  title  = {Exact path},
+  year   = {2026},
+  url    = {https://example.org/paper/10.1000/abc?view=full},
+  doi    = {https://doi.org/10.1000/abc}
+}
+
+@online{doi-longer-path,
+  author = {Tester, Bob},
+  title  = {Longer identifier},
+  year   = {2026},
+  url    = {https://example.org/paper/10.1000/abc123},
+  doi    = {https://doi.org/10.1000/abc}
+}
+
+@online{doi-query-fragment,
+  author = {Tester, Carol},
+  title  = {Query and fragment},
+  year   = {2026},
+  url    = {https://example.org/item?doi=10.1000/q12#10.1000/frag},
+  doi    = {10.1000/q12, 10.1000/frag, 10.1000/q}
 }
 
 @article{arxiv-as-article,
@@ -225,4 +258,86 @@
   location  = {},
   year      = {2026},
   pages     = {7--8}
+}
+
+% Synthetic records distinguish cited preprint versions from published articles.
+@misc{arxiv-explicit-url,
+  author = {Tester, Alice},
+  title = {Explicit preprint address},
+  year = {2024},
+  archivePrefix = {arXiv},
+  eprint = {2410.12345},
+  url = {https://arxiv.org/pdf/2410.12345v2}
+}
+
+@misc{arxiv-identifier,
+  author = {Tester, Bob},
+  title = {Legacy category identifier},
+  year = {1999},
+  eprinttype = {arxiv},
+  eprint = {hep-th/9901001v2}
+}
+
+@misc{arxiv-prefixed-id,
+  author = {Tester, Carol},
+  title = {Qualified identifier},
+  year = {2026},
+  eprint = {arXiv:2601.01234v1}
+}
+
+@article{journal-with-arxiv,
+  author = {Tester, David},
+  title = {Published version},
+  year = {2026},
+  journal = {Test Journal},
+  archivePrefix = {arXiv},
+  eprint = {2602.12345v2},
+  url = {https://arxiv.org/abs/2602.12345v2}
+}
+
+@misc{other-repository,
+  author = {Tester, Erin},
+  title = {Other repository record},
+  year = {2026},
+  archivePrefix = {Zenodo},
+  eprint = {123456}
+}
+
+@misc{arxiv-url-as-source,
+  author = {Tester, Frank},
+  title = {Address identifies repository},
+  year = {2024},
+  eprint = {2411.01234},
+  url = {https://arxiv.org/abs/2411.01234}
+}
+
+@misc{unqualified-eprint,
+  author = {Tester, Grace},
+  title = {Unqualified identifier},
+  year = {2024},
+  eprint = {2412.01234}
+}
+
+% Identical authors in Unicode and TeX notation should print identically.
+@article{unicode-initials,
+  author = {Arın, İlker and Dupont, Élodie and Martin, Jean-Pierre},
+  title = {Raw initials},
+  journal = {Test Journal},
+  year = {2026}
+}
+
+@article{tex-initials,
+  author = {Ar{\i}n, {\.I}lker and Dupont, {\'E}lodie and Martin, Jean-Pierre},
+  title = {Escaped initials},
+  journal = {Test Journal},
+  year = {2026}
+}
+
+@book{editor-translator-initials,
+  editor = {de Silva, Jr., Élodie Ève},
+  translator = {García, Jean-Émile and Le, Ắnh and Roux, {\relax {É}}lise},
+  title = {Edited volume},
+  publisher = {Example Press},
+  address = {Chengdu},
+  year = {2026}
 }

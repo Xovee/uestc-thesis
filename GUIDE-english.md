@@ -94,6 +94,11 @@ I recommend downloading the [university's cover template](https://gr.uestc.edu.c
 - To include fourth-level headings in the table of contents, add `tocdepth3`; for example, `\documentclass[master,chinese,tocdepth3]{uestcthesis}` for a master's thesis in Chinese.
 - Page margins, spacing, font sizes, and other layout settings are already configured by the template.
 
+### Anonymous Review
+
+1. Remove identifying details from the cover, title pages, declaration, acknowledgements, and list of achievements as required. Set `pdfauthor={}` in `main.tex`.
+2. Open the final PDF. Check that the Author field is blank, search for your name and any romanized spelling, and check scans for student IDs or signatures.
+
 ### Abstracts
 
 Edit `chapters/abstract.tex`.
@@ -532,6 +537,7 @@ When a formally published version exists and contains the material you cite, pre
 > [11] Kingma D, Ba J. Adam: A method for stochastic optimization[EB/OL]. (2014-12-22) [2026-09-11]. https://arxiv.org/abs/1412.6980v1.
 
 - Set `date` to the release date of the version you cite and `urldate` to your actual access date. The `v1` at the end of the URL identifies version 1; use the version you actually cite.
+- You can use an `@misc` entry exported by arXiv directly. The template keeps the supplied `url`. To generate the version URL shown above, use `archivePrefix = {arXiv}` (or `eprinttype = {arXiv}`) with `eprint = {1412.6980v1}`, or supply `eprint = {arXiv:1412.6980v1}` on its own.
 - GB/T 7714—2015, the edition specified by the university guidelines, does not define a separate preprint type. This template uses `[EB/OL]` as a compatibility convention. The current GB/T 7714—2025 uses `[PP/OL]`; this example does not use that newer format.
 
 ### Lists
@@ -565,6 +571,8 @@ No uniform bullet-symbol requirement has been identified in the university guide
 These defaults apply to first-level lists; nested lists have not been standardized. Numbering options affect only the current list.
 
 ### Appendices
+
+See `chapters/appendix.tex` in the source package for an equation, a table, and a cross-reference between appendices.
 
 Comment out `\input{chapters/appendix}` to omit the appendices.
 
